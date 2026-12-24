@@ -7,8 +7,22 @@
   const TOUCH = window.matchMedia("(pointer: coarse)");
   let COLS = 20, ROWS = 16;
   const START_MS = 155, MIN_MS = 65, SPEEDUP = 3.2;
-  const LCD = "#9ead86", INK = "#16211a", DIM = "#8a996f";
-  const DIE_MS = 900;               // blink time before the game-over screen
+  const INK = "#16211a";
+  const DIE_MS = 1700;              // losing animation before the game-over screen
+  const LEVEL_EVERY = 10;           // hearts per level
+  const WALL_GHOST_MS = 1500;       // new walls flicker harmlessly this long before turning solid
+  const BONUS_CHANCE = 0.3;         // chance a bonus appears after each catch
+  const BONUS_MS = 6000;            // how long a bonus stays (play time only)
+  const BONUS_PTS = 3;
+
+  // Screen tint per level: [background, grid dots]
+  const TINTS = [
+    ["#9ead86", "#8a996f"],   // green
+    ["#a9b8c4", "#93a2ae"],   // blue-grey
+    ["#c8bb8e", "#b2a578"],   // amber
+    ["#b9a9c6", "#a393b0"],   // lavender
+    ["#a2c0b4", "#8caa9e"]    // teal
+  ];
 
   // ---------- Elements ----------
   const cv = document.getElementById("board");
@@ -24,6 +38,7 @@
   const soundBtn = document.getElementById("soundBtn");
 
   const CELL = 30;                  // canvas px per grid cell; the canvas is COLS×ROWS cells
+  const FONT = '"SF Mono", Menlo, Consolas, monospace';
 
   // 20×16 on desktop, 14×11 on phones (characters ~45% bigger there).
   // Only changed between games, never mid-game.
@@ -40,7 +55,7 @@
   const hint = verb => TOUCH.matches ? `Tap to ${verb}` : `Press <b>Space</b> to ${verb}`;
   const howTo = () => TOUCH.matches ? "Catch her! Swipe or use the pad" : "Catch her heart! Arrows, WASD or swipe";
 
-  // ---------- Sprites (10×10 pixel art, 3px per pixel = one 30px cell) ----------
+  // ---------- Sprites (pixel art, 3px per pixel; 10×10 fills one 30px cell) ----------
   const PAL = {
     K: INK,        // outline / dark
     P: "#e46aa6",  // pink hair
@@ -48,12 +63,16 @@
     S: "#f4cfa8",  // skin
     B: "#ef8f9a",  // blush
     M: "#b5394f",  // mouth
-    R: "#c8344c",  // dress
+    R: "#c8344c",  // dress / rose
     W: "#ffffff",  // white
     H: "#c4232f",  // horns / tail spade
     h: "#ff6a6a",  // horn shine
     D: "#2b1d2a",  // his hair
-    L: "#ff2f63"   // heart
+    L: "#ff2f63",  // heart / ribbon
+    G: "#2f6e34",  // stem
+    g: "#4f9a4a",  // leaf
+    C: "#5b3222",  // chocolate
+    c: "#8d5a3c"   // chocolate shine
   };
   const BODY = "#5e2350", BODY_HI = "#8c3f75";
   const ART = {
@@ -69,6 +88,30 @@
       "p..SSSS..p",
       "..RRWWRR.."
     ],
+    girlWow: [
+      "..P....P..",
+      ".PPPPPPPP.",
+      "PPPPPPPPPP",
+      "PPSSSSSSPP",
+      "PPKWSSKWPP",
+      "PPKKSSKKPP",
+      "P.BBSSBB.P",
+      "p.SSMMSS.p",
+      "p..SSSS..p",
+      "..RRWWRR.."
+    ],
+    girlHmph: [
+      "..P....P..",
+      ".PPPPPPPP.",
+      "PPPPPPPPPP",
+      "PPSSSSSSPP",
+      "PPSSSSSSPP",
+      "PPKKSSKKPP",
+      "P.SBSSBS.P",
+      "p.SSKKSS.p",
+      "p..SSSS..p",
+      "..RRWWRR.."
+    ],
     guy: [
       "H........H",
       "Hh......hH",
@@ -81,17 +124,41 @@
       ".SSKWWKSS.",
       "..SSSSSS.."
     ],
-    girlWow: [
-      "..P....P..",
-      ".PPPPPPPP.",
-      "PPPPPPPPPP",
-      "PPSSSSSSPP",
-      "PPKWSSKWPP",
-      "PPKKSSKKPP",
-      "P.BBSSBB.P",
-      "p.SSMMSS.p",
-      "p..SSSS..p",
-      "..RRWWRR.."
+    guyDazed: [
+      "H........H",
+      "Hh......hH",
+      ".HDDDDDDH.",
+      ".DDDDDDDD.",
+      "DSSSSSSSSD",
+      "DKSKSSKSKD",
+      "DSKSSSSKSD",
+      "DKSKSSKSKD",
+      ".SSSKKSSS.",
+      "..SSSSSS.."
+    ],
+    rose: [
+      "...RRRR...",
+      "..RRLRRR..",
+      "..RLRLRR..",
+      "..RRLLRR..",
+      "...RRRR...",
+      "....GG....",
+      ".gg.G.....",
+      "..gGG.....",
+      "....G.gg..",
+      "....GGg..."
+    ],
+    choco: [
+      "..........",
+      ".CCC..CCC.",
+      "CcCCCCCcCC",
+      "CcCCLLCCCC",
+      "LLLLLLLLLL",
+      "CCCCLLCCCC",
+      ".CCCLLCCC.",
+      "..CCLLCC..",
+      "...CLLC...",
+      "....LL...."
     ],
     sparkle: [
       "..L..",
@@ -105,6 +172,14 @@
       "LLLLL",
       ".LLL.",
       "..L.."
+    ],
+    broken: [
+      ".LL.LL.",
+      "LLLKLLL",
+      "LLKLLLL",
+      ".LLKLL.",
+      "..LKL..",
+      "...L..."
     ]
   };
   function makeSprite(rows, px = 3) {
@@ -120,8 +195,6 @@
     return c;
   }
   const SPR = Object.fromEntries(Object.entries(ART).map(([k, v]) => [k, makeSprite(v)]));
-  let hearts = [];
-  let catches = [];                 // her surprised reaction when caught
 
   // ---------- Storage (may be blocked in sandboxed contexts) ----------
   const store = {
@@ -136,33 +209,90 @@
   let wrap = store.get("snake.wrap", false);
   let sound = store.get("snake.sound", true);
   let acc = 0, last = 0, dieAt = 0;
+  let playT = 0;                    // ms spent actually playing (stops while paused)
+  let level = 1, lcd = TINTS[0][0], dim = TINTS[0][1];
+  let walls = new Set(), wallsSolid = true, wallsSolidAt = 0;
+  let bonus = null;                 // { x, y, kind: "rose" | "choco", until }
+  let dead = false, leave = null;   // losing animation
+  let hearts = [], catches = [], popups = [], banner = null;
+
+  const key = (x, y) => y * COLS + x;
 
   // ---------- Audio ----------
   let ac = null;
-  function tone(freq, dur, gain = 0.05, type = "square", to = 0) {
-    if (!sound) return;
+  function audio() {
     try {
       ac = ac || new (window.AudioContext || window.webkitAudioContext)();
       if (ac.state === "suspended") ac.resume();
-      const t = ac.currentTime;
+      return ac;
+    } catch { return null; }
+  }
+  function note(freq, when, dur, gain, type, to = 0) {
+    try {
       const o = ac.createOscillator();
       const g = ac.createGain();
       o.type = type;
-      o.frequency.setValueAtTime(freq, t);
-      if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-      g.gain.setValueAtTime(gain, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.frequency.setValueAtTime(freq, when);
+      if (to) o.frequency.exponentialRampToValueAtTime(to, when + dur);
+      g.gain.setValueAtTime(gain, when);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
       o.connect(g).connect(ac.destination);
-      o.start(t);
-      o.stop(t + dur + 0.02);
+      o.start(when);
+      o.stop(when + dur + 0.02);
     } catch {}
   }
+  function tone(freq, dur, gain = 0.05, type = "square", to = 0) {
+    if (!sound || !audio()) return;
+    note(freq, ac.currentTime, dur, gain, type, to);
+  }
+  const later = (ms, fn) => setTimeout(fn, ms);
   const sfx = {
-    eat()   { tone(880, 0.07); setTimeout(() => tone(1320, 0.06), 55); setTimeout(() => tone(900, 0.16, 0.035, "sine", 1800), 120); },
-    start() { tone(523, 0.08); setTimeout(() => tone(784, 0.1), 80); },
+    eat()   { tone(880, 0.07); later(55, () => tone(1320, 0.06)); later(120, () => tone(900, 0.16, 0.035, "sine", 1800)); },
+    start() { tone(523, 0.08); later(80, () => tone(784, 0.1)); },
     pause() { tone(440, 0.06, 0.04); },
-    die()   { tone(220, 0.18, 0.06, "sawtooth"); setTimeout(() => tone(110, 0.35, 0.06, "sawtooth"), 150); },
-    win()   { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.12), i * 110)); }
+    die()   { tone(220, 0.18, 0.06, "sawtooth"); later(150, () => tone(110, 0.35, 0.06, "sawtooth")); },
+    hmph()  { tone(520, 0.09, 0.04, "sine", 380); later(110, () => tone(420, 0.14, 0.04, "sine", 260)); },
+    ping()  { tone(1568, 0.05, 0.03, "triangle"); later(60, () => tone(2093, 0.07, 0.03, "triangle")); },
+    bonus() { [784, 988, 1175, 1568].forEach((f, i) => later(i * 50, () => tone(f, 0.08, 0.045, "triangle"))); },
+    level() { [523, 659, 784, 659, 784, 1047].forEach((f, i) => later(i * 85, () => tone(f, 0.09, 0.045))); },
+    win()   { [523, 659, 784, 1047].forEach((f, i) => later(i * 110, () => tone(f, 0.12))); }
+  };
+
+  // Background tune: a quiet chiptune loop that plays only during a game,
+  // and gets a little faster each level. Notes are scheduled slightly ahead.
+  const midi = s => {
+    const m = /^([A-G])(#?)(\d)$/.exec(s);
+    return 12 * (+m[3] + 1) + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] ? 1 : 0);
+  };
+  const hz = s => 440 * Math.pow(2, (midi(s) - 69) / 12);
+  const MELODY = ("E5 G5 A5 G5 E5 C5 D5 E5  G5 E5 D5 C5 D5 E5 D5 -  " +
+                  "E5 G5 A5 C6 B5 A5 G5 E5  F5 E5 D5 B4 C5 - C5 -").split(/\s+/);
+  const BASS = "C3 C3 A2 A2 F2 F2 G2 G2 C3 C3 A2 A2 F2 G2 C3 C3".split(" ");
+  const music = {
+    on: false, step: 0, next: 0, timer: 0,
+    start() {
+      if (this.on || !sound || !audio()) return;
+      this.on = true;
+      this.next = ac.currentTime + 0.08;
+      this.timer = setInterval(() => this.tick(), 40);
+      this.tick();
+    },
+    stop() {
+      if (!this.on) return;
+      this.on = false;
+      clearInterval(this.timer);
+    },
+    tick() {
+      const len = Math.max(0.1, 0.15 - (level - 1) * 0.008);   // seconds per eighth note
+      if (this.next < ac.currentTime) this.next = ac.currentTime + 0.05;  // fell behind: don't burst
+      while (this.next < ac.currentTime + 0.2) {
+        const i = this.step % MELODY.length;
+        if (MELODY[i] !== "-") note(hz(MELODY[i]), this.next, len * 0.85, 0.012, "square");
+        if (i % 2 === 0) note(hz(BASS[i / 2]), this.next, len * 1.9, 0.045, "triangle");
+        this.next += len;
+        this.step++;
+      }
+    }
   };
 
   // ---------- Game ----------
@@ -175,19 +305,108 @@
     eaten = 0;
     stepMs = START_MS;
     acc = 0;
+    playT = 0;
+    level = 1;
+    walls = new Set();
+    wallsSolid = true;
+    bonus = null;
+    dead = false;
+    leave = null;
     hearts = [];
     catches = [];
+    popups = [];
+    banner = null;
+    applyTint();
     placeFood();
     updateScore();
   }
 
-  function placeFood() {
-    const taken = new Set(snake.map(p => p.y * COLS + p.x));
+  function freeCells(avoid) {
+    const taken = new Set(walls);
+    snake.forEach(p => taken.add(key(p.x, p.y)));
+    if (avoid) taken.add(key(avoid.x, avoid.y));
     const free = [];
     for (let i = 0; i < COLS * ROWS; i++) if (!taken.has(i)) free.push(i);
-    if (!free.length) { food = null; return; }
+    return free;
+  }
+  function pick(free) {
     const i = free[Math.floor(Math.random() * free.length)];
-    food = { x: i % COLS, y: Math.floor(i / COLS) };
+    return { x: i % COLS, y: Math.floor(i / COLS) };
+  }
+  function placeFood() {
+    const free = freeCells(bonus);
+    food = free.length ? pick(free) : null;
+  }
+  function spawnBonus() {
+    const free = freeCells(food);
+    if (!free.length) return;
+    bonus = { ...pick(free), kind: Math.random() < 0.5 ? "rose" : "choco", until: playT + BONUS_MS };
+    sfx.ping();
+  }
+
+  // Wall layouts, scaled to the board so they work on desktop and phone grids.
+  // Level 1 has none; after that the four layouts repeat.
+  function layout(lv) {
+    const C = COLS, R = ROWS, cells = [];
+    const add = (x, y) => { if (x >= 0 && x < C && y >= 0 && y < R) cells.push(key(x, y)); };
+    const hline = (x0, x1, y) => { for (let x = x0; x <= x1; x++) add(x, y); };
+    const vline = (x, y0, y1) => { for (let y = y0; y <= y1; y++) add(x, y); };
+    if (lv <= 1) return cells;
+    const n = (lv - 2) % 4;
+    const L = Math.max(3, Math.floor(C / 5));
+    if (n === 0) {                       // corner brackets
+      hline(2, 1 + L, 2);          vline(2, 3, L);
+      hline(C - 2 - L, C - 3, 2);  vline(C - 3, 3, L);
+      hline(2, 1 + L, R - 3);      vline(2, R - 1 - L, R - 4);
+      hline(C - 2 - L, C - 3, R - 3); vline(C - 3, R - 1 - L, R - 4);
+    } else if (n === 1) {                // two pillars with a gap in the middle
+      const xa = Math.floor(C / 3), xb = C - 1 - xa, mid = Math.floor(R / 2);
+      for (const x of [xa, xb]) { vline(x, 2, mid - 2); vline(x, mid + 1, R - 3); }
+    } else if (n === 2) {                // a box with a doorway in each side
+      const x0 = 3, x1 = C - 4, y0 = 3, y1 = R - 4;
+      const mx = Math.floor((x0 + x1) / 2), my = Math.floor((y0 + y1) / 2);
+      for (let x = x0; x <= x1; x++) if (x !== mx && x !== mx + 1) { add(x, y0); add(x, y1); }
+      for (let y = y0 + 1; y < y1; y++) if (y !== my && y !== my + 1) { add(x0, y); add(x1, y); }
+    } else {                             // zig-zag bars
+      const ya = Math.floor(R / 3), yb = R - 1 - ya;
+      hline(0, C - 5, ya);
+      hline(4, C - 1, yb);
+    }
+    return cells;
+  }
+
+  function setLevel(lv) {
+    level = lv;
+    walls = new Set(layout(lv));
+    wallsSolid = false;
+    wallsSolidAt = playT + WALL_GHOST_MS;
+    if (food && walls.has(key(food.x, food.y))) placeFood();
+    if (bonus && walls.has(key(bonus.x, bonus.y))) bonus = null;
+    applyTint();
+    banner = { text: `LEVEL ${lv}`, t0: performance.now() };
+    sfx.level();
+  }
+
+  // When the flicker ends, drop any wall that would land on him or right in front of him.
+  function solidifyWalls() {
+    snake.forEach(p => walls.delete(key(p.x, p.y)));
+    const h = snake[0], d = queue.length ? queue[queue.length - 1] : dir;
+    for (let k = 1; k <= 2; k++) {
+      let x = h.x + d.x * k, y = h.y + d.y * k;
+      if (wrap) { x = (x + COLS) % COLS; y = (y + ROWS) % ROWS; }
+      walls.delete(key(x, y));
+    }
+    wallsSolid = true;
+  }
+
+  function applyTint() {
+    [lcd, dim] = TINTS[(level - 1) % TINTS.length];
+    const n = parseInt(lcd.slice(1), 16);
+    overlay.style.background = `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},.9)`;
+  }
+
+  function burstHearts(cx, cy, now) {
+    for (let k = 0; k < 3; k++) hearts.push({ x: cx, y: cy, vx: (k - 1) * 14, t0: now + k * 90 });
   }
 
   function step() {
@@ -202,13 +421,26 @@
     } else if (x < 0 || x >= COLS || y < 0 || y >= ROWS) {
       return die();
     }
+    if (wallsSolid && walls.has(key(x, y))) return die();
 
     const eating = food && x === food.x && y === food.y;
+    const gotBonus = bonus && x === bonus.x && y === bonus.y;
+    const growing = eating || gotBonus;
     // The tail moves out of the way this step unless we're growing.
-    const body = eating ? snake : snake.slice(0, -1);
+    const body = growing ? snake : snake.slice(0, -1);
     if (body.some(p => p.x === x && p.y === y)) return die();
 
     snake.unshift({ x, y });
+    const cx = x * CELL + CELL / 2, cy = y * CELL + CELL / 2, now = performance.now();
+
+    if (gotBonus) {
+      bonus = null;
+      score += BONUS_PTS;
+      updateScore();
+      sfx.bonus();
+      popups.push({ x: cx, y: cy, t0: now, text: `+${BONUS_PTS}` });
+      burstHearts(cx, cy, now);
+    }
 
     if (eating) {
       eaten++;
@@ -216,26 +448,34 @@
       stepMs = Math.max(MIN_MS, START_MS - eaten * SPEEDUP);
       updateScore();
       sfx.eat();
-      const now = performance.now();
-      catches.push({ x: x * CELL + CELL / 2, y: y * CELL + CELL / 2, t0: now });
-      for (let k = 0; k < 3; k++)
-        hearts.push({ x: x * CELL + CELL / 2, y: y * CELL + CELL / 2, vx: (k - 1) * 14, t0: now + k * 90 });
+      catches.push({ x: cx, y: cy, t0: now });
+      burstHearts(cx, cy, now);
       placeFood();
       if (!food) return win();
-    } else {
-      snake.pop();
+      if (!bonus && score >= 3 && Math.random() < BONUS_CHANCE) later(400, () => { if (state === "playing" && !bonus) spawnBonus(); });
     }
+
+    if (!growing) snake.pop();
+
+    const lv = 1 + Math.floor(score / LEVEL_EVERY);
+    if (lv > level) setLevel(lv);
   }
 
   function die() {
     state = "dying";
+    dead = true;
     dieAt = performance.now();
+    music.stop();
     sfx.die();
+    later(350, () => sfx.hmph());
+    if (food) leave = { x: food.x * CELL, y: food.y * CELL, dir: food.x >= snake[0].x ? 1 : -1, t0: dieAt };
+    bonus = null;
     saveBest();
   }
 
   function win() {
     state = "over";
+    music.stop();
     saveBest();
     sfx.win();
     showOverlay("TRUE LOVE", `He won every heart: ${score} ♥`, hint("play again"));
@@ -261,6 +501,8 @@
         state = "playing";
         hideOverlay();
         sfx.start();
+        music.step = 0;
+        music.start();
         break;
       case "playing":
         pause();
@@ -269,6 +511,7 @@
         state = "playing";
         hideOverlay();
         sfx.pause();
+        music.start();
         break;
       // "dying": ignore input until the game-over screen appears
     }
@@ -277,8 +520,9 @@
   function pause() {
     if (state !== "playing") return;
     state = "paused";
+    music.stop();
     sfx.pause();
-    showOverlay("BRB ♥", `${score} hearts so far`, hint("resume"));
+    showOverlay("BRB ♥", `${score} hearts · level ${level}`, hint("resume"));
   }
 
   function showOverlay(title, msg, hint) {
@@ -304,7 +548,10 @@
     last = t;
 
     if (state === "playing") {
+      playT += dt;
       acc += dt;
+      if (!wallsSolid && playT >= wallsSolidAt) solidifyWalls();
+      if (bonus && playT >= bonus.until) bonus = null;
       while (acc >= stepMs && state === "playing") {
         acc -= stepMs;
         step();
@@ -312,7 +559,7 @@
     } else if (state === "dying" && t - dieAt >= DIE_MS) {
       state = "over";
       const isBest = score > 0 && score >= best;
-      showOverlay("HEARTBROKEN", isBest ? `New record: ${score} hearts!` : `${score} hearts won`, hint("try again"));
+      showOverlay("HEARTBROKEN", isBest ? `New record: ${score} hearts!` : `${score} hearts · level ${level}`, hint("try again"));
     }
 
     draw(t);
@@ -320,12 +567,15 @@
   }
 
   // ---------- Drawing ----------
+  const easeOut = k => 1 - Math.pow(1 - k, 3);
+
   function draw(t) {
-    ctx.fillStyle = LCD;
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = lcd;
     ctx.fillRect(0, 0, cv.width, cv.height);
 
     // faint LCD pixel grid
-    ctx.fillStyle = DIM;
+    ctx.fillStyle = dim;
     for (let y = 0; y < ROWS; y++)
       for (let x = 0; x < COLS; x++)
         ctx.fillRect(x * CELL + CELL / 2 - 1, y * CELL + CELL / 2 - 1, 2, 2);
@@ -337,15 +587,14 @@
     ctx.strokeRect(1, 1, cv.width - 2, cv.height - 2);
     ctx.setLineDash([]);
 
-    // food: the girl, bobbing gently
-    if (food) {
-      const bob = Math.round(Math.sin(t / 220) * 1.5);
-      ctx.drawImage(SPR.girl, food.x * CELL, food.y * CELL + bob);
-    }
+    drawWalls(t);
+    if (bonus) drawBonus(t);
 
-    // snake (blinks while dying)
-    const showSnake = !(state === "dying" && Math.floor((t - dieAt) / 130) % 2);
-    if (showSnake) drawSnake();
+    // food: the girl bobbing gently, or walking off in a huff after he crashes
+    if (leave) drawLeave(t);
+    else if (food) ctx.drawImage(SPR.girl, food.x * CELL, food.y * CELL + Math.round(Math.sin(t / 220) * 1.5));
+
+    drawSnake(t);
 
     // hearts floating up from where she was caught
     for (let i = hearts.length - 1; i >= 0; i--) {
@@ -358,14 +607,113 @@
     }
 
     drawCatches(t);
+    drawPopups(t);
+    drawBanner(t);
+  }
+
+  // Walls look like dark bricks. New ones flicker (and are harmless) until they settle.
+  function drawWalls(t) {
+    if (!walls.size) return;
+    if (!wallsSolid) ctx.globalAlpha = 0.2 + 0.25 * (Math.floor(t / 140) % 2);
+    walls.forEach(k => {
+      const x = (k % COLS) * CELL, y = Math.floor(k / COLS) * CELL;
+      ctx.fillStyle = INK;
+      ctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+      ctx.fillStyle = dim;                                   // mortar lines
+      ctx.fillRect(x + 1, y + CELL / 2 - 1, CELL - 2, 2);
+      ctx.fillRect(x + CELL / 2 - 1, y + 1, 2, CELL / 2 - 2);
+      ctx.fillRect(x + 7, y + CELL / 2 + 1, 2, CELL / 2 - 2);
+      ctx.fillRect(x + CELL - 9, y + CELL / 2 + 1, 2, CELL / 2 - 2);
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // A rose or a box of chocolates; blinks during its last 1.5 s.
+  function drawBonus(t) {
+    if (bonus.until - playT < 1500 && Math.floor(t / 120) % 2) return;
+    const x = bonus.x * CELL, y = bonus.y * CELL + Math.round(Math.sin(t / 180) * 2);
+    ctx.drawImage(SPR[bonus.kind], x, y);
+    if (Math.floor(t / 350) % 2) ctx.drawImage(SPR.sparkle, x + CELL - 12, y - 3);
+  }
+
+  // After he crashes: she pouts, says "hmph" and hops away, fading out.
+  function drawLeave(t) {
+    const age = (t - leave.t0) / DIE_MS;
+    if (age >= 1) return;
+    const walk = Math.max(0, (age - 0.2) / 0.8);
+    const x = leave.x + leave.dir * walk * CELL * 5;
+    const y = leave.y - Math.abs(Math.sin(walk * Math.PI * 6)) * 4;
+    ctx.globalAlpha = walk > 0.7 ? 1 - (walk - 0.7) / 0.3 : 1;
+    ctx.drawImage(SPR.girlHmph, Math.round(x), Math.round(y));
+    if (age < 0.75) textBubble("hmph", x + CELL / 2, y - 3);
+    ctx.globalAlpha = 1;
+  }
+
+  function textBubble(text, cx, bottom) {
+    ctx.font = `bold 12px ${FONT}`;
+    const w = Math.ceil(ctx.measureText(text).width) + 10, h = 18;
+    const bx = Math.round(Math.max(3, Math.min(cx - w / 2, cv.width - w - 3)));
+    const by = Math.round(Math.max(3, bottom - h));
+    ctx.fillStyle = INK;
+    ctx.fillRect(bx - 2, by - 2, w + 4, h + 4);
+    ctx.fillStyle = PAL.W;
+    ctx.fillRect(bx, by, w, h);
+    ctx.fillStyle = INK;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, bx + w / 2, by + h / 2 + 1);
+  }
+
+  // "+3" floating up when a bonus is collected
+  function drawPopups(t) {
+    ctx.font = `bold 18px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const p = popups[i], age = (t - p.t0) / 900;
+      if (age >= 1) { popups.splice(i, 1); continue; }
+      const y = Math.max(12, p.y - 12 - easeOut(age) * 28);
+      ctx.globalAlpha = 1 - age * age;
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = PAL.W;
+      ctx.strokeText(p.text, p.x, y);
+      ctx.fillStyle = PAL.L;
+      ctx.fillText(p.text, p.x, y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // "LEVEL 2" pops in over the board and fades out
+  function drawBanner(t) {
+    if (!banner) return;
+    const age = (t - banner.t0) / 1700;
+    if (age >= 1) { banner = null; return; }
+    const s = age < 0.15 ? 0.6 + 0.4 * easeOut(age / 0.15) : 1;
+    ctx.save();
+    ctx.globalAlpha = age > 0.7 ? 1 - (age - 0.7) / 0.3 : 1;
+    ctx.translate(cv.width / 2, cv.height / 2);
+    ctx.scale(s, s);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.font = `bold 44px ${FONT}`;
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = lcd;
+    ctx.strokeText(banner.text, 0, -8);
+    ctx.fillStyle = INK;
+    ctx.fillText(banner.text, 0, -8);
+    ctx.font = `bold 14px ${FONT}`;
+    ctx.lineWidth = 5;
+    ctx.strokeText("watch the walls ♥", 0, 26);
+    ctx.fillText("watch the walls ♥", 0, 26);
+    ctx.restore();
   }
 
   // She pops up surprised (sparkly eyes, big blush), sparkles burst around her
   // and a little heart bubble appears, then it all fades out.
   const CATCH_MS = 900;
-  const easeOut = k => 1 - Math.pow(1 - k, 3);
   function drawCatches(t) {
-    ctx.imageSmoothingEnabled = false;
     for (let i = catches.length - 1; i >= 0; i--) {
       const c = catches[i], age = (t - c.t0) / CATCH_MS;
       if (age >= 1) { catches.splice(i, 1); continue; }
@@ -404,7 +752,7 @@
     }
   }
 
-  function drawSnake() {
+  function drawSnake(t) {
     const INSET = 6;
     const adj = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
     const n = snake.length;
@@ -446,9 +794,16 @@
     ctx.fill();
     ctx.restore();
 
-    // head: the horned guy with heart eyes
+    // head: heart eyes while chasing; X eyes, a wobble and a broken heart after a crash
     const h = snake[0];
-    ctx.drawImage(SPR.guy, h.x * CELL, h.y * CELL);
+    let hx = h.x * CELL;
+    const hy = h.y * CELL;
+    if (dead && t - dieAt < 350) hx += Math.round(Math.sin((t - dieAt) / 18) * 3);
+    ctx.drawImage(dead ? SPR.guyDazed : SPR.guy, hx, hy);
+    if (dead) {
+      const by = h.y === 0 ? hy + CELL + 2 : hy - 16;
+      ctx.drawImage(SPR.broken, hx + 4, by + Math.round(Math.sin(t / 150) * 1.5));
+    }
   }
 
   // ---------- Input: keyboard ----------
@@ -524,6 +879,8 @@
     store.set("snake.sound", sound);
     syncSwitches();
     tone(660, 0.05, 0.04);
+    if (!sound) music.stop();
+    else if (state === "playing") music.start();
   });
 
   // Rotating or resizing between games: switch grid size and redraw.
