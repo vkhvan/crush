@@ -6,7 +6,13 @@
   const PHONE = window.matchMedia("(max-width: 480px)");
   const TOUCH = window.matchMedia("(pointer: coarse)");
   let COLS = 20, ROWS = 16;
-  const START_MS = 155, MIN_MS = 65, SPEEDUP = 3.2;
+  // Speed: ms per move. Phones top out slower: the board is smaller and a thumb
+  // reacts slower than a key. Picked with the board, between games only.
+  const SPEEDS = {
+    desk:  { start: 155, min: 65, step: 3.2 },
+    phone: { start: 160, min: 95, step: 2.2 },
+  };
+  let SPEED = SPEEDS.desk;
   const INK = "#16211a";
   const DIE_MS = 1700;              // losing animation before the game-over screen
   const LEVEL_EVERY = 10;           // hearts per level
@@ -44,6 +50,7 @@
   // Only changed between games, never mid-game.
   function configureBoard() {
     const [c, r] = PHONE.matches ? [14, 11] : [20, 16];
+    SPEED = PHONE.matches || TOUCH.matches ? SPEEDS.phone : SPEEDS.desk;
     if (c === COLS && r === ROWS && cv.width === c * CELL) return false;
     COLS = c; ROWS = r;
     cv.width = COLS * CELL;
@@ -390,7 +397,7 @@
     queue = [];
     score = 0;
     eaten = 0;
-    stepMs = START_MS;
+    stepMs = SPEED.start;
     acc = 0;
     playT = 0;
     level = 1;
@@ -532,7 +539,7 @@
     if (eating) {
       eaten++;
       score++;
-      stepMs = Math.max(MIN_MS, START_MS - eaten * SPEEDUP);
+      stepMs = Math.max(SPEED.min, SPEED.start - eaten * SPEED.step);
       updateScore();
       sfx.eat();
       catches.push({ x: cx, y: cy, t0: now });
@@ -630,6 +637,9 @@
 
   // ---------- Loop ----------
   function frame(t) {
+    // While playing, the whole page is a swipe surface: no scrolling or text selection.
+    if (document.body.classList.contains("playing") !== (state === "playing"))
+      document.body.classList.toggle("playing", state === "playing");
     const dt = last ? Math.min(t - last, 250) : 0;   // clamp after tab switches
     last = t;
 
@@ -918,38 +928,79 @@
     }
   });
 
-  // ---------- Input: D-pad ----------
-  document.querySelectorAll(".pad .btn").forEach(btn => {
+  // ---------- Input: D-pad (works like a joystick) ----------
+  // The whole pad is one touch zone, gaps and corners included: the direction is
+  // wherever the thumb is relative to the centre, and sliding the thumb steers
+  // without lifting it. Pressing the centre is OK.
+  const pad = document.querySelector(".pad");
+  const padBtns = {};
+  pad.querySelectorAll(".btn").forEach(btn => {
+    padBtns[btn.dataset.dir || "ok"] = btn;
     const act = () => {
       if (btn.dataset.act === "ok") ok();
       else turn(...btn.dataset.dir.split(",").map(Number));
     };
-    // React on press, not release, so the pad feels immediate.
-    btn.addEventListener("pointerdown", e => { e.preventDefault(); act(); });
     // Keyboard activation (Tab to a button, then Space/Enter) arrives as a click with detail 0.
     btn.addEventListener("click", e => { if (e.detail === 0) act(); });
   });
-
-  // ---------- Input: swipe / tap on the screen ----------
-  field.style.touchAction = "none";
-  let swipe = null;
-  field.addEventListener("pointerdown", e => {
-    swipe = { x: e.clientX, y: e.clientY, turned: false };
-    field.focus({ preventScroll: true });
+  let stick = null;                      // { id, dir: "x,y" or "ok" or "" }
+  function stickLight(k) {
+    Object.entries(padBtns).forEach(([d, b]) => b.classList.toggle("is-on", d === k));
+  }
+  function stickAt(e, first) {
+    const r = pad.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const dead = padBtns.ok.offsetWidth / 2;          // the OK button's radius
+    let k;
+    if (Math.hypot(dx, dy) < dead) {
+      k = first ? "ok" : stick.dir;                   // sliding back through the centre keeps the last direction
+      if (first) ok();
+    } else {
+      k = Math.abs(dx) > Math.abs(dy) ? `${Math.sign(dx)},0` : `0,${Math.sign(dy)}`;
+      if (k !== stick.dir) turn(...k.split(",").map(Number));
+    }
+    stick.dir = k;
+    stickLight(k);
+  }
+  pad.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    stick = { id: e.pointerId, dir: "" };
+    try { pad.setPointerCapture(e.pointerId); } catch {}
+    stickAt(e, true);
   });
-  field.addEventListener("pointermove", e => {
-    if (!swipe || swipe.turned) return;
+  pad.addEventListener("pointermove", e => { if (stick && e.pointerId === stick.id) stickAt(e, false); });
+  const stickEnd = e => { if (stick && e.pointerId === stick.id) { stick = null; stickLight(""); } };
+  pad.addEventListener("pointerup", stickEnd);
+  pad.addEventListener("pointercancel", stickEnd);
+
+  // ---------- Input: swipe anywhere ----------
+  // Swipes work on the whole page, not just the board, so the thumb can stay low.
+  // One touch can make several turns: after each turn the origin moves to the
+  // finger, so dragging right then up turns twice. A plain tap on the board
+  // starts / pauses.
+  const SWIPE_PX = 20;
+  let swipe = null;
+  document.addEventListener("pointerdown", e => {
+    if (e.target.closest(".pad, button")) return;
+    const onField = field.contains(e.target);
+    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, turned: false, onField };
+    if (onField) field.focus({ preventScroll: true });
+  });
+  document.addEventListener("pointermove", e => {
+    if (!swipe || e.pointerId !== swipe.id) return;
     const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_PX) return;
     if (Math.abs(dx) > Math.abs(dy)) turn(Math.sign(dx), 0);
     else turn(0, Math.sign(dy));
+    swipe.x = e.clientX; swipe.y = e.clientY;
     swipe.turned = true;
   });
-  field.addEventListener("pointerup", () => {
-    if (swipe && !swipe.turned) ok();   // a plain tap starts / pauses
+  document.addEventListener("pointerup", e => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    if (!swipe.turned && swipe.onField) ok();   // a plain tap on the board starts / pauses
     swipe = null;
   });
-  field.addEventListener("pointercancel", () => { swipe = null; });
+  document.addEventListener("pointercancel", () => { swipe = null; });
 
   // ---------- Switches ----------
   function syncSwitches() {
