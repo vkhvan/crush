@@ -60,7 +60,7 @@
 
   // Touch screens have no Space key: tell them to tap instead.
   const hint = verb => TOUCH.matches ? `Tap to ${verb}` : `Press <b>Space</b> to ${verb}`;
-  const howTo = () => TOUCH.matches ? "Catch her! Swipe or use the pad" : "Catch her heart! Arrows, WASD or swipe";
+  const howTo = () => TOUCH.matches ? "Catch her! Swipe or steer on the pad" : "Catch her heart! Arrows, WASD or swipe";
 
   // ---------- Sprites (pixel art, 3px per pixel; 10×10 fills one 30px cell) ----------
   const PAL = {
@@ -928,47 +928,38 @@
     }
   });
 
-  // ---------- Input: D-pad (works like a joystick) ----------
-  // The whole pad is one touch zone, gaps and corners included: the direction is
-  // wherever the thumb is relative to the centre, and sliding the thumb steers
-  // without lifting it. Pressing the centre is OK.
+  // ---------- Input: touch area ----------
+  // One button-free area split into four triangles by its diagonals: press or
+  // slide toward a side to steer, without lifting the thumb. It never pauses the
+  // game, so a stray press mid-game can't stop it. When the game isn't running,
+  // a press starts or resumes it.
   const pad = document.querySelector(".pad");
-  const padBtns = {};
-  pad.querySelectorAll(".btn").forEach(btn => {
-    padBtns[btn.dataset.dir || "ok"] = btn;
-    const act = () => {
-      if (btn.dataset.act === "ok") ok();
-      else turn(...btn.dataset.dir.split(",").map(Number));
-    };
-    // Keyboard activation (Tab to a button, then Space/Enter) arrives as a click with detail 0.
-    btn.addEventListener("click", e => { if (e.detail === 0) act(); });
-  });
-  let stick = null;                      // { id, dir: "x,y" or "ok" or "" }
+  const arrows = {};
+  pad.querySelectorAll(".arrow").forEach(el => { arrows[el.dataset.dir] = el; });
+  let stick = null;                      // { id, dir: "x,y" or "" }
   function stickLight(k) {
-    Object.entries(padBtns).forEach(([d, b]) => b.classList.toggle("is-on", d === k));
+    Object.entries(arrows).forEach(([d, el]) => el.classList.toggle("is-on", d === k));
   }
-  function stickAt(e, first) {
+  function stickAt(e) {
     const r = pad.getBoundingClientRect();
-    const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-    const dead = padBtns.ok.offsetWidth / 2;          // the OK button's radius
-    let k;
-    if (Math.hypot(dx, dy) < dead) {
-      k = first ? "ok" : stick.dir;                   // sliding back through the centre keeps the last direction
-      if (first) ok();
-    } else {
-      k = Math.abs(dx) > Math.abs(dy) ? `${Math.sign(dx)},0` : `0,${Math.sign(dy)}`;
-      if (k !== stick.dir) turn(...k.split(",").map(Number));
-    }
+    // normalise so the diagonals split the area even when it isn't square
+    const dx = (e.clientX - (r.left + r.width / 2)) / r.width;
+    const dy = (e.clientY - (r.top + r.height / 2)) / r.height;
+    if (Math.hypot(dx, dy) < 0.08) return;           // dead centre: keep the current direction
+    const k = Math.abs(dx) > Math.abs(dy) ? `${Math.sign(dx)},0` : `0,${Math.sign(dy)}`;
+    if (k === stick.dir) return;
     stick.dir = k;
+    turn(...k.split(",").map(Number));
     stickLight(k);
   }
   pad.addEventListener("pointerdown", e => {
     e.preventDefault();
+    if (state !== "playing") { ok(); return; }      // start / resume; never pauses
     stick = { id: e.pointerId, dir: "" };
     try { pad.setPointerCapture(e.pointerId); } catch {}
-    stickAt(e, true);
+    stickAt(e);
   });
-  pad.addEventListener("pointermove", e => { if (stick && e.pointerId === stick.id) stickAt(e, false); });
+  pad.addEventListener("pointermove", e => { if (stick && e.pointerId === stick.id) stickAt(e); });
   const stickEnd = e => { if (stick && e.pointerId === stick.id) { stick = null; stickLight(""); } };
   pad.addEventListener("pointerup", stickEnd);
   pad.addEventListener("pointercancel", stickEnd);

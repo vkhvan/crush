@@ -38,12 +38,11 @@
   </div>
 
   <div class="controls">
-    <div class="pad" role="group" aria-label="Direction pad">
-      <button class="btn up"    data-dir="0,-1"  aria-label="Up">▲</button>
-      <button class="btn left"  data-dir="-1,0"  aria-label="Left">◀</button>
-      <button class="btn mid"   data-act="ok"    aria-label="Start or pause">OK</button>
-      <button class="btn right" data-dir="1,0"   aria-label="Right">▶</button>
-      <button class="btn down"  data-dir="0,1"   aria-label="Down">▼</button>
+    <div class="pad" aria-label="Touch area: press or slide toward a side to steer">
+      <span class="arrow" data-dir="0,-1"  aria-hidden="true"></span>
+      <span class="arrow" data-dir="-1,0"  aria-hidden="true"></span>
+      <span class="arrow" data-dir="1,0"   aria-hidden="true"></span>
+      <span class="arrow" data-dir="0,1"   aria-hidden="true"></span>
     </div>
 
     <div class="switches">
