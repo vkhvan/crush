@@ -203,17 +203,19 @@ body.playing {
   padding: 20px 6px 0;
 }
 
-/* Touch area: no buttons. Its diagonals split it into four steering zones;
-   a faint arrow marks each side and lights up while that direction is held. */
+/* Touch area: no buttons. Only two turns are ever possible, so a press picks
+   one by half: a centre line shows the current split (horizontal while the
+   snake moves sideways, vertical while it moves up or down), the two possible
+   arrows glow, and the chosen one flashes (see snake.js). */
 .pad {
   position: relative;
   width: 150px;
   height: 150px;
   flex: none;
   border-radius: 18px;
+  --split: none;
   background:
-    linear-gradient(to top right,    transparent calc(50% - .75px), rgba(251,227,238,.10) 50%, transparent calc(50% + .75px)),
-    linear-gradient(to bottom right, transparent calc(50% - .75px), rgba(251,227,238,.10) 50%, transparent calc(50% + .75px)),
+    var(--split),
     linear-gradient(180deg, var(--btn-face), var(--btn));
   box-shadow:
     0 1px 0 rgba(255,255,255,.22) inset,
@@ -226,12 +228,15 @@ body.playing {
   -webkit-tap-highlight-color: transparent;
 }
 
+.pad.split-h { --split: linear-gradient(to bottom, transparent calc(50% - 1px), rgba(251,227,238,.16) 50%, transparent calc(50% + 1px)); }
+.pad.split-v { --split: linear-gradient(to right,  transparent calc(50% - 1px), rgba(251,227,238,.16) 50%, transparent calc(50% + 1px)); }
+
 .arrow {
   position: absolute;
   width: 0;
   height: 0;
   border: 11px solid transparent;
-  opacity: .38;
+  opacity: .22;
   transition: opacity .08s ease, filter .08s ease;
   pointer-events: none;
 }
@@ -239,6 +244,7 @@ body.playing {
 .arrow[data-dir="0,1"]  { bottom: 12px; left: 50%; translate: -50% 0;  border-top: 14px solid var(--btn-text);    border-bottom-width: 0; }
 .arrow[data-dir="-1,0"] { left: 12px;   top: 50%;  translate: 0 -50%;  border-right: 14px solid var(--btn-text);  border-left-width: 0; }
 .arrow[data-dir="1,0"]  { right: 12px;  top: 50%;  translate: 0 -50%;  border-left: 14px solid var(--btn-text);   border-right-width: 0; }
+.arrow.is-option { opacity: .6; }
 .arrow.is-on {
   opacity: 1;
   filter: drop-shadow(0 0 6px var(--led-on)) drop-shadow(0 0 2px var(--led-on));

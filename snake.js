@@ -60,7 +60,7 @@
 
   // Touch screens have no Space key: tell them to tap instead.
   const hint = verb => TOUCH.matches ? `Tap to ${verb}` : `Press <b>Space</b> to ${verb}`;
-  const howTo = () => TOUCH.matches ? "Catch her! Swipe or steer on the pad" : "Catch her heart! Arrows, WASD or swipe";
+  const howTo = () => TOUCH.matches ? "Catch her! Swipe, or tap and slide on the pad" : "Catch her heart! Arrows, WASD or swipe";
 
   // ---------- Sprites (pixel art, 3px per pixel; 10×10 fills one 30px cell) ----------
   const PAL = {
@@ -628,11 +628,13 @@
 
   // Queue turns so quick taps (e.g. up-then-left within one tick) aren't lost,
   // and refuse a 180° turn relative to the last queued direction.
+  // The direction the snake will have once queued turns are done.
+  const heading = () => queue.length ? queue[queue.length - 1] : dir;
   function turn(dx, dy) {
     if (state !== "playing") return;
-    const ref = queue.length ? queue[queue.length - 1] : dir;
+    const ref = heading();
     if ((dx === ref.x && dy === ref.y) || (dx === -ref.x && dy === -ref.y)) return;
-    if (queue.length < 3) queue.push({ x: dx, y: dy });
+    if (queue.length < 3) { queue.push({ x: dx, y: dy }); showOptions(); }
   }
 
   // ---------- Loop ----------
@@ -640,6 +642,7 @@
     // While playing, the whole page is a swipe surface: no scrolling or text selection.
     if (document.body.classList.contains("playing") !== (state === "playing"))
       document.body.classList.toggle("playing", state === "playing");
+    showOptions();
     const dt = last ? Math.min(t - last, 250) : 0;   // clamp after tab switches
     last = t;
 
@@ -928,67 +931,89 @@
     }
   });
 
+  // ---------- Input: steering ----------
+  // At any moment only two turns are possible: moving right, the snake can only
+  // go up or down. All touch input reads just the motion or position along that
+  // axis and ignores the rest, so sloppy, diagonal or drifting thumbs still turn
+  // the right way.
+  const TURN_PX = 14;                    // perpendicular motion that makes a turn
+  // Turn by motion (dx, dy) from an anchor: only the part across the heading counts.
+  function steerBy(dx, dy) {
+    const h = heading();
+    if (h.x !== 0) { if (Math.abs(dy) >= TURN_PX) { turn(0, Math.sign(dy)); return true; } }
+    else           { if (Math.abs(dx) >= TURN_PX) { turn(Math.sign(dx), 0); return true; } }
+    return false;
+  }
+
   // ---------- Input: touch area ----------
-  // One button-free area split into four triangles by its diagonals: press or
-  // slide toward a side to steer, without lifting the thumb. It never pauses the
-  // game, so a stray press mid-game can't stop it. When the game isn't running,
-  // a press starts or resumes it.
+  // A press picks one of the two possible turns by which half of the area it lands
+  // in: top/bottom while moving sideways, left/right while moving up or down. A
+  // centre line shows the current split and the two possible arrows glow. Sliding
+  // without lifting keeps steering, as with swipes. A press never pauses a running
+  // game; when the game isn't running, a press starts or resumes it.
   const pad = document.querySelector(".pad");
   const arrows = {};
   pad.querySelectorAll(".arrow").forEach(el => { arrows[el.dataset.dir] = el; });
-  let stick = null;                      // { id, dir: "x,y" or "" }
-  function stickLight(k) {
+  let shownAxis = "";
+  function showOptions() {
+    const axis = state !== "playing" ? "" : heading().x !== 0 ? "h" : "v";
+    if (axis === shownAxis) return;
+    shownAxis = axis;
+    pad.classList.toggle("split-h", axis === "h");   // moving sideways: choose up / down
+    pad.classList.toggle("split-v", axis === "v");   // moving vertically: choose left / right
+    Object.entries(arrows).forEach(([d, el]) => {
+      const vertical = d.startsWith("0,");
+      el.classList.toggle("is-option", axis === "h" ? vertical : axis === "v" ? !vertical : false);
+    });
+  }
+  let litTimer = 0;
+  function flash(k) {
     Object.entries(arrows).forEach(([d, el]) => el.classList.toggle("is-on", d === k));
+    clearTimeout(litTimer);
+    litTimer = setTimeout(() => flash(""), 220);
   }
-  function stickAt(e) {
-    const r = pad.getBoundingClientRect();
-    // normalise so the diagonals split the area even when it isn't square
-    const dx = (e.clientX - (r.left + r.width / 2)) / r.width;
-    const dy = (e.clientY - (r.top + r.height / 2)) / r.height;
-    if (Math.hypot(dx, dy) < 0.08) return;           // dead centre: keep the current direction
-    const k = Math.abs(dx) > Math.abs(dy) ? `${Math.sign(dx)},0` : `0,${Math.sign(dy)}`;
-    if (k === stick.dir) return;
-    stick.dir = k;
-    turn(...k.split(",").map(Number));
-    stickLight(k);
-  }
+  const lastTurn = () => { const h = heading(); return `${h.x},${h.y}`; };
+  let stick = null;                      // { id, x, y }: the anchor for sliding
   pad.addEventListener("pointerdown", e => {
     e.preventDefault();
     if (state !== "playing") { ok(); return; }      // start / resume; never pauses
-    stick = { id: e.pointerId, dir: "" };
+    stick = { id: e.pointerId, x: e.clientX, y: e.clientY };
     try { pad.setPointerCapture(e.pointerId); } catch {}
-    stickAt(e);
+    const r = pad.getBoundingClientRect(), h = heading();
+    if (h.x !== 0) turn(0, e.clientY < r.top + r.height / 2 ? -1 : 1);
+    else           turn(e.clientX < r.left + r.width / 2 ? -1 : 1, 0);
+    flash(lastTurn());
   });
-  pad.addEventListener("pointermove", e => { if (stick && e.pointerId === stick.id) stickAt(e); });
-  const stickEnd = e => { if (stick && e.pointerId === stick.id) { stick = null; stickLight(""); } };
+  pad.addEventListener("pointermove", e => {
+    if (!stick || e.pointerId !== stick.id) return;
+    if (steerBy(e.clientX - stick.x, e.clientY - stick.y)) {
+      stick.x = e.clientX; stick.y = e.clientY;
+      flash(lastTurn());
+    }
+  });
+  const stickEnd = e => { if (stick && e.pointerId === stick.id) stick = null; };
   pad.addEventListener("pointerup", stickEnd);
   pad.addEventListener("pointercancel", stickEnd);
 
   // ---------- Input: swipe anywhere ----------
   // Swipes work on the whole page, not just the board, so the thumb can stay low.
-  // One touch can make several turns: after each turn the origin moves to the
-  // finger, so dragging right then up turns twice. A plain tap on the board
-  // starts / pauses.
-  const SWIPE_PX = 20;
+  // One touch can make several turns: after each turn the anchor moves to the
+  // finger. A plain tap on the board (no real movement) starts / pauses.
   let swipe = null;
   document.addEventListener("pointerdown", e => {
     if (e.target.closest(".pad, button")) return;
     const onField = field.contains(e.target);
-    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, turned: false, onField };
+    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, onField };
     if (onField) field.focus({ preventScroll: true });
   });
   document.addEventListener("pointermove", e => {
     if (!swipe || e.pointerId !== swipe.id) return;
-    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_PX) return;
-    if (Math.abs(dx) > Math.abs(dy)) turn(Math.sign(dx), 0);
-    else turn(0, Math.sign(dy));
-    swipe.x = e.clientX; swipe.y = e.clientY;
-    swipe.turned = true;
+    if (Math.hypot(e.clientX - swipe.x0, e.clientY - swipe.y0) >= TURN_PX) swipe.moved = true;
+    if (steerBy(e.clientX - swipe.x, e.clientY - swipe.y)) { swipe.x = e.clientX; swipe.y = e.clientY; }
   });
   document.addEventListener("pointerup", e => {
     if (!swipe || e.pointerId !== swipe.id) return;
-    if (!swipe.turned && swipe.onField) ok();   // a plain tap on the board starts / pauses
+    if (!swipe.moved && swipe.onField) ok();    // a plain tap on the board starts / pauses
     swipe = null;
   });
   document.addEventListener("pointercancel", () => { swipe = null; });
