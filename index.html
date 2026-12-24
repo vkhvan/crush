@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>CRUSH — handheld</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="shell">
+
+  <header class="topbar">
+    <div class="readout">
+      <span class="label">HEARTS</span>
+      <span class="value" id="score">0</span>
+    </div>
+    <div class="brand">
+      <span class="heart" aria-hidden="true">♥</span>
+      <span class="brand-name">CRUSH</span>
+      <span class="heart" aria-hidden="true">♥</span>
+    </div>
+    <div class="readout right">
+      <span class="label">BEST</span>
+      <span class="value" id="best">0</span>
+    </div>
+  </header>
+
+  <div class="field" id="field" tabindex="0">
+    <canvas id="board" width="600" height="480"></canvas>
+
+    <div class="overlay" id="overlay">
+      <h1 class="ov-title" id="ovTitle">CRUSH</h1>
+      <p class="ov-msg" id="ovMsg">Catch her heart! Arrows, WASD or swipe</p>
+      <p class="ov-hint">Press <b>Space</b> to start</p>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="pad" role="group" aria-label="Direction pad">
+      <button class="btn up"    data-dir="0,-1"  aria-label="Up">▲</button>
+      <button class="btn left"  data-dir="-1,0"  aria-label="Left">◀</button>
+      <button class="btn mid"   data-act="ok"    aria-label="Start or pause">OK</button>
+      <button class="btn right" data-dir="1,0"   aria-label="Right">▶</button>
+      <button class="btn down"  data-dir="0,1"   aria-label="Down">▼</button>
+    </div>
+
+    <div class="switches">
+      <button class="switch" id="wrapBtn" aria-pressed="false">
+        <span class="led" id="wrapLed"></span> WRAP
+      </button>
+      <button class="switch" id="soundBtn" aria-pressed="true">
+        <span class="led" id="soundLed"></span> SOUND
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<script src="snake.js"></script>
+</body>
+</html>

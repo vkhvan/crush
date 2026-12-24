@@ -1,0 +1,294 @@
+/* ---------- Reset ---------- */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --shell:      #f4c6d8;
+  --shell-dark: #d993b4;
+  --bezel:      #3a1d34;
+  --lcd:        #9ead86;
+  --ink:        #16211a;
+  --dim:        #8a996f;
+  --btn:        #5e2350;
+  --btn-face:   #84406f;
+  --btn-text:   #fbe3ee;
+  --led-on:     #ff6fa8;
+  --led-off:    #4a2742;
+  --accent:     #e0205a;
+  --logo:       #8a2f63;
+}
+
+html, body {
+  height: 100%;
+}
+
+body {
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(circle at 50% 0%, #5b2a50 0%, #2c1429 45%, #170a16 100%);
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- Shell ---------- */
+.shell {
+  width: min(100%, 560px);
+  padding: 20px 18px 24px;
+  border-radius: 22px;
+  background: linear-gradient(160deg, var(--shell) 0%, var(--shell-dark) 100%);
+  box-shadow:
+    0 2px 0 rgba(255,255,255,.5) inset,
+    0 -3px 8px rgba(0,0,0,.25) inset,
+    0 24px 50px -12px rgba(0,0,0,.7);
+  user-select: none;
+}
+
+/* ---------- Top bar ---------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px 14px;
+}
+
+.readout {
+  min-width: 74px;
+  padding: 6px 10px 7px;
+  border-radius: 6px;
+  background: var(--bezel);
+  box-shadow: 0 1px 0 rgba(255,255,255,.35) inset;
+}
+.readout.right { text-align: right; }
+
+.readout .label {
+  display: block;
+  font-size: 9px;
+  letter-spacing: .14em;
+  color: var(--dim);
+  opacity: .75;
+}
+
+.readout .value {
+  display: block;
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--lcd);
+  text-shadow: 0 0 8px rgba(158,173,134,.35);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: .3em;
+  color: var(--logo);
+  text-shadow: 0 1px 0 rgba(255,255,255,.55);
+}
+
+.brand .heart {
+  font-size: 13px;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--accent);
+  text-shadow: 0 1px 2px rgba(90,0,30,.35);
+  animation: beat 1.4s ease-in-out infinite;
+}
+.brand .heart:last-child { animation-delay: .7s; }
+
+@keyframes beat {
+  0%, 60%, 100% { transform: scale(1); }
+  15%           { transform: scale(1.25); }
+  30%           { transform: scale(1.05); }
+  45%           { transform: scale(1.18); }
+}
+
+/* ---------- Field / LCD ---------- */
+.field {
+  position: relative;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bezel);
+  box-shadow:
+    0 3px 10px rgba(0,0,0,.45) inset,
+    0 1px 0 rgba(255,255,255,.25);
+  outline: none;              /* focus ring suppressed */
+  cursor: pointer;
+}
+
+/* keep the ring off but leave a soft cue that it's focused */
+.field:focus-visible {
+  box-shadow:
+    0 3px 10px rgba(0,0,0,.45) inset,
+    0 0 0 3px rgba(255,111,168,.5);
+}
+
+#board {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  background: var(--lcd);
+  image-rendering: pixelated;
+}
+
+/* ---------- Overlay ---------- */
+.overlay {
+  position: absolute;
+  inset: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 4px;
+  background: rgba(158,173,134,.9);
+  text-align: center;
+  transition: opacity .18s ease;
+}
+
+.overlay.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ov-title {
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-size: clamp(28px, 7vw, 44px);
+  font-weight: 800;
+  letter-spacing: .18em;
+  color: var(--ink);
+}
+
+.ov-msg,
+.ov-hint {
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: .06em;
+  color: var(--ink);
+  opacity: .75;
+}
+
+.ov-hint b {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+  opacity: .9;
+}
+
+/* ---------- Controls ---------- */
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 20px 6px 0;
+}
+
+/* D-pad: 3×3 grid, centre row = left / OK / right */
+.pad {
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 44px);
+  gap: 4px;
+  grid-template-areas:
+    ".    up    ."
+    "left mid   right"
+    ".    down  .";
+}
+
+.btn {
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 8px;
+  background: linear-gradient(180deg, var(--btn-face), var(--btn));
+  color: var(--btn-text);
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow:
+    0 1px 0 rgba(255,255,255,.28) inset,
+    0 2px 4px rgba(0,0,0,.4);
+  transition: transform .06s ease, filter .06s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn:active { transform: translateY(1px); filter: brightness(.85); }
+.btn:focus-visible { outline: 2px solid var(--led-on); outline-offset: 2px; }
+
+.btn.up    { grid-area: up;    border-radius: 8px 8px 3px 3px; }
+.btn.down  { grid-area: down;  border-radius: 3px 3px 8px 8px; }
+.btn.left  { grid-area: left;  border-radius: 8px 3px 3px 8px; }
+.btn.right { grid-area: right; border-radius: 3px 8px 8px 3px; }
+
+.btn.mid {
+  grid-area: mid;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  color: var(--btn-text);
+  background: radial-gradient(circle at 50% 35%, #a85690, var(--btn) 75%);
+}
+
+/* ---------- Switches ---------- */
+.switches {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--btn-face), var(--btn));
+  color: var(--btn-text);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  cursor: pointer;
+  box-shadow:
+    0 1px 0 rgba(255,255,255,.25) inset,
+    0 2px 4px rgba(0,0,0,.35);
+  -webkit-tap-highlight-color: transparent;
+}
+.switch:active { transform: translateY(1px); }
+.switch:focus-visible { outline: 2px solid var(--led-on); outline-offset: 2px; }
+
+.led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--led-off);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.4) inset;
+  transition: background .15s ease, box-shadow .15s ease;
+}
+
+.switch[aria-pressed="true"] .led {
+  background: var(--led-on);
+  box-shadow: 0 0 8px rgba(255,111,168,.85);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 480px) {
+  .shell { padding: 14px 12px 18px; border-radius: 16px; }
+  .brand { gap: 6px; font-size: 13px; letter-spacing: .2em; }
+  .controls { flex-direction: column; gap: 14px; }
+  .pad { grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 52px); }
+  .switches { flex-direction: row; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay, .btn, .led { transition: none; }
+  .brand .heart { animation: none; }
+}
