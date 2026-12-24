@@ -2,7 +2,10 @@
   "use strict";
 
   // ---------- Config ----------
-  const COLS = 20, ROWS = 16;
+  // Phones get a smaller grid so each character is drawn bigger on screen.
+  const PHONE = window.matchMedia("(max-width: 480px)");
+  const TOUCH = window.matchMedia("(pointer: coarse)");
+  let COLS = 20, ROWS = 16;
   const START_MS = 155, MIN_MS = 65, SPEEDUP = 3.2;
   const LCD = "#9ead86", INK = "#16211a", DIM = "#8a996f";
   const DIE_MS = 900;               // blink time before the game-over screen
@@ -20,7 +23,22 @@
   const wrapBtn = document.getElementById("wrapBtn");
   const soundBtn = document.getElementById("soundBtn");
 
-  const CELL = cv.width / COLS;     // 600 / 20 = 30px (480 / 16 = 30px too)
+  const CELL = 30;                  // canvas px per grid cell; the canvas is COLS×ROWS cells
+
+  // 20×16 on desktop, 14×11 on phones (characters ~45% bigger there).
+  // Only changed between games, never mid-game.
+  function configureBoard() {
+    const [c, r] = PHONE.matches ? [14, 11] : [20, 16];
+    if (c === COLS && r === ROWS && cv.width === c * CELL) return false;
+    COLS = c; ROWS = r;
+    cv.width = COLS * CELL;
+    cv.height = ROWS * CELL;
+    return true;
+  }
+
+  // Touch screens have no Space key: tell them to tap instead.
+  const hint = verb => TOUCH.matches ? `Tap to ${verb}` : `Press <b>Space</b> to ${verb}`;
+  const howTo = () => TOUCH.matches ? "Catch her! Swipe or use the pad" : "Catch her heart! Arrows, WASD or swipe";
 
   // ---------- Sprites (10×10 pixel art, 3px per pixel = one 30px cell) ----------
   const PAL = {
@@ -220,7 +238,7 @@
     state = "over";
     saveBest();
     sfx.win();
-    showOverlay("TRUE LOVE", `He won every heart: ${score} ♥`, "Press <b>Space</b> to play again");
+    showOverlay("TRUE LOVE", `He won every heart: ${score} ♥`, hint("play again"));
   }
 
   function saveBest() {
@@ -238,6 +256,7 @@
     switch (state) {
       case "title":
       case "over":
+        configureBoard();
         reset();
         state = "playing";
         hideOverlay();
@@ -259,7 +278,7 @@
     if (state !== "playing") return;
     state = "paused";
     sfx.pause();
-    showOverlay("BRB ♥", `${score} hearts so far`, "Press <b>Space</b> to resume");
+    showOverlay("BRB ♥", `${score} hearts so far`, hint("resume"));
   }
 
   function showOverlay(title, msg, hint) {
@@ -293,7 +312,7 @@
     } else if (state === "dying" && t - dieAt >= DIE_MS) {
       state = "over";
       const isBest = score > 0 && score >= best;
-      showOverlay("HEARTBROKEN", isBest ? `New record: ${score} hearts!` : `${score} hearts won`, "Press <b>Space</b> to try again");
+      showOverlay("HEARTBROKEN", isBest ? `New record: ${score} hearts!` : `${score} hearts won`, hint("try again"));
     }
 
     draw(t);
@@ -507,13 +526,19 @@
     tone(660, 0.05, 0.04);
   });
 
+  // Rotating or resizing between games: switch grid size and redraw.
+  PHONE.addEventListener("change", () => {
+    if ((state === "title" || state === "over") && configureBoard()) reset();
+  });
+
   // Pause automatically when the tab is hidden.
   document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
 
   // ---------- Boot ----------
   syncSwitches();
+  configureBoard();
   reset();
-  showOverlay("CRUSH", "Catch her heart! Arrows, WASD or swipe", "Press <b>Space</b> to start");
+  showOverlay("CRUSH", howTo(), hint("start"));
   field.focus({ preventScroll: true });
   requestAnimationFrame(frame);
 })();
