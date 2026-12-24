@@ -42,6 +42,7 @@
   const ovHint = overlay.querySelector(".ov-hint");
   const wrapBtn = document.getElementById("wrapBtn");
   const soundBtn = document.getElementById("soundBtn");
+  const roleBtn = document.getElementById("roleBtn");
 
   const CELL = 30;                  // canvas px per grid cell; the canvas is COLS×ROWS cells
   const FONT = '"SF Mono", Menlo, Consolas, monospace';
@@ -60,7 +61,10 @@
 
   // Touch screens have no Space key: tell them to tap instead.
   const hint = verb => TOUCH.matches ? `Tap to ${verb}` : `Press <b>Space</b> to ${verb}`;
-  const howTo = () => TOUCH.matches ? "Catch her! Swipe, or tap and slide on the pad" : "Catch her heart! Arrows, WASD or swipe";
+  const howTo = () => {
+    const t = pair().target, obj = t === "her" ? "her" : "him", poss = t === "her" ? "her" : "his";
+    return TOUCH.matches ? `Catch ${obj}! Swipe, or tap and slide on the pad` : `Catch ${poss} heart! Arrows, WASD or swipe`;
+  };
 
   // ---------- Sprites (pixel art, 3px per pixel; 10×10 fills one 30px cell) ----------
   const PAL = {
@@ -143,6 +147,66 @@
       ".SSSKKSSS.",
       "..SSSSSS.."
     ],
+    girlChase: [
+      "H........H",
+      "Hh.PPPP.hH",
+      ".HPPPPPPH.",
+      "PPPPPPPPPP",
+      "PPSSSSSSPP",
+      "PLSLSSLSLP",
+      "PSLSSSSLSP",
+      "pSBSSSSBSp",
+      "p.SKWWKS.p",
+      "p..SSSS..p"
+    ],
+    girlDazed: [
+      "H........H",
+      "Hh.PPPP.hH",
+      ".HPPPPPPH.",
+      "PPPPPPPPPP",
+      "PPSSSSSSPP",
+      "PKSKSSKSKP",
+      "PSKSSSSKSP",
+      "pKSKSSKSKp",
+      "p.SSSSSS.p",
+      "p..SKKS..p"
+    ],
+    boy: [
+      "...DDDD...",
+      ".DDDDDDDD.",
+      "DDDDDDDDDD",
+      "DDSSSSSSDD",
+      "DSSKSSKSSD",
+      ".SSKSSKSS.",
+      ".SSSSSSSS.",
+      ".SSSKKSSS.",
+      "..SSSSSS..",
+      "..KKWWKK.."
+    ],
+    boyWow: [
+      "...DDDD...",
+      ".DDDDDDDD.",
+      "DDDDDDDDDD",
+      "DDSSSSSSDD",
+      "DSKWSSKWSD",
+      ".SKKSSKKS.",
+      ".BBSSSSBB.",
+      ".SSSMMSSS.",
+      "..SSMMSS..",
+      "..KKWWKK.."
+    ],
+    boyHmph: [
+      "...DDDD...",
+      ".DDDDDDDD.",
+      "DDDDDDDDDD",
+      "DDSSSSSSDD",
+      "DSSSSSSSSD",
+      ".SKKSSKKS.",
+      ".SBSSSSBS.",
+      ".SSKKKKSS.",
+      "..SSSSSS..",
+      "..KKWWKK.."
+    ],
     rose: [
       "...RRRR...",
       "..RRLRRR..",
@@ -215,6 +279,25 @@
   let best = store.get("snake.best", 0);
   let wrap = store.get("snake.wrap", false);
   let sound = store.get("snake.sound", true);
+
+  // Who chases whom. The chaser is the snake's head (devil horns, heart eyes);
+  // the target is what it catches. Changed only between games, from the switch.
+  const PAIRS = [
+    { chaser: "he",  target: "her", label: "HE ♥ HER" },
+    { chaser: "she", target: "him", label: "SHE ♥ HIM" },
+    { chaser: "she", target: "her", label: "SHE ♥ HER" },
+    { chaser: "he",  target: "him", label: "HE ♥ HIM" },
+  ];
+  let pairIx = Math.min(Math.max(0, store.get("snake.pair", 0) | 0), PAIRS.length - 1);
+  const pair = () => PAIRS[pairIx];
+  // sprites for the current pairing
+  const look = {
+    get head()   { return pair().chaser === "he" ? SPR.guy : SPR.girlChase; },
+    get dazed()  { return pair().chaser === "he" ? SPR.guyDazed : SPR.girlDazed; },
+    get target() { return pair().target === "her" ? SPR.girl : SPR.boy; },
+    get wow()    { return pair().target === "her" ? SPR.girlWow : SPR.boyWow; },
+    get hmph()   { return pair().target === "her" ? SPR.girlHmph : SPR.boyHmph; },
+  };
   let acc = 0, last = 0, dieAt = 0;
   let playT = 0;                    // ms spent actually playing (stops while paused)
   let level = 1, lcd = TINTS[0][0], dim = TINTS[0][1];
@@ -571,7 +654,7 @@
     music.stop();
     saveBest();
     sfx.win();
-    showOverlay("TRUE LOVE", `He won every heart: ${score} ♥`, hint("play again"));
+    showOverlay("TRUE LOVE", `${pair().chaser === "he" ? "He" : "She"} won every heart: ${score} ♥`, hint("play again"));
   }
 
   function saveBest() {
@@ -643,6 +726,7 @@
     if (document.body.classList.contains("playing") !== (state === "playing"))
       document.body.classList.toggle("playing", state === "playing");
     showOptions();
+    if (roleBtn.disabled === betweenGames()) roleBtn.disabled = !betweenGames();   // pairing: between games only
     const dt = last ? Math.min(t - last, 250) : 0;   // clamp after tab switches
     last = t;
 
@@ -691,7 +775,7 @@
 
     // food: the girl bobbing gently, or walking off in a huff after he crashes
     if (leave) drawLeave(t);
-    else if (food) ctx.drawImage(SPR.girl, food.x * CELL, food.y * CELL + Math.round(Math.sin(t / 220) * 1.5));
+    else if (food) ctx.drawImage(look.target, food.x * CELL, food.y * CELL + Math.round(Math.sin(t / 220) * 1.5));
 
     drawSnake(t);
 
@@ -743,7 +827,7 @@
     const x = leave.x + leave.dir * walk * CELL * 5;
     const y = leave.y - Math.abs(Math.sin(walk * Math.PI * 6)) * 4;
     ctx.globalAlpha = walk > 0.7 ? 1 - (walk - 0.7) / 0.3 : 1;
-    ctx.drawImage(SPR.girlHmph, Math.round(x), Math.round(y));
+    ctx.drawImage(look.hmph, Math.round(x), Math.round(y));
     if (age < 0.75) textBubble("hmph", x + CELL / 2, y - 3);
     ctx.globalAlpha = 1;
   }
@@ -831,7 +915,7 @@
       const pop = age < 0.25 ? 1 + 0.7 * easeOut(age / 0.25) : 1.7 - 0.3 * ((age - 0.25) / 0.75);
       const size = Math.round(CELL * pop);
       ctx.globalAlpha = fade;
-      ctx.drawImage(SPR.girlWow, Math.round(c.x - size / 2), Math.round(c.y - size / 2 - rise), size, size);
+      ctx.drawImage(look.wow, Math.round(c.x - size / 2), Math.round(c.y - size / 2 - rise), size, size);
 
       // speech bubble with a heart, up and to the right of her
       if (age > 0.15) {
@@ -898,7 +982,7 @@
     let hx = h.x * CELL;
     const hy = h.y * CELL;
     if (dead && t - dieAt < 350) hx += Math.round(Math.sin((t - dieAt) / 18) * 3);
-    ctx.drawImage(dead ? SPR.guyDazed : SPR.guy, hx, hy);
+    ctx.drawImage(dead ? look.dazed : look.head, hx, hy);
     if (dead) {
       const by = h.y === 0 ? hy + CELL + 2 : hy - 16;
       ctx.drawImage(SPR.broken, hx + 4, by + Math.round(Math.sin(t / 150) * 1.5));
@@ -1019,10 +1103,22 @@
   document.addEventListener("pointercancel", () => { swipe = null; });
 
   // ---------- Switches ----------
+  const betweenGames = () => state === "title" || state === "over";
   function syncSwitches() {
     wrapBtn.setAttribute("aria-pressed", String(wrap));
     soundBtn.setAttribute("aria-pressed", String(sound));
+    roleBtn.textContent = pair().label;
+    roleBtn.setAttribute("aria-label", `Who chases whom: ${pair().label.replace("♥", "chases")}. Tap to change`);
+    roleBtn.disabled = !betweenGames();
   }
+  roleBtn.addEventListener("click", () => {
+    if (!betweenGames()) return;           // only between games
+    pairIx = (pairIx + 1) % PAIRS.length;
+    store.set("snake.pair", pairIx);
+    syncSwitches();
+    if (state === "title") ovMsg.textContent = howTo();
+    tone(523, 0.05, 0.04);
+  });
   wrapBtn.addEventListener("click", () => {
     wrap = !wrap;
     store.set("snake.wrap", wrap);

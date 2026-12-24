@@ -276,6 +276,8 @@ body.playing {
   -webkit-tap-highlight-color: transparent;
 }
 .switch:active { transform: translateY(1px); }
+.switch:disabled { opacity: .45; cursor: default; transform: none; }
+.switch.role { padding: 8px 12px; white-space: nowrap; }
 .switch:focus-visible { outline: 2px solid var(--led-on); outline-offset: 2px; }
 
 .led {
