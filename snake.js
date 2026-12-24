@@ -223,7 +223,8 @@
   function audio() {
     try {
       ac = ac || new (window.AudioContext || window.webkitAudioContext)();
-      if (ac.state === "suspended") ac.resume();
+      // "suspended" before the first gesture; "interrupted" on iOS after an app switch or screen lock
+      if (ac.state !== "running") ac.resume().catch(() => {});
       return ac;
     } catch { return null; }
   }
@@ -246,6 +247,25 @@
     note(freq, ac.currentTime, dur, gain, type, to);
   }
   const later = (ms, fn) => setTimeout(fn, ms);
+
+  // Browsers only let audio start during certain gestures: a click, a key press or
+  // the end of a touch. A finger landing on the D-pad doesn't count, so starting with
+  // OK on a phone stayed silent. Wake audio up on any such gesture anywhere on the page.
+  let unlocked = false;
+  function unlockAudio() {
+    if (!sound || (unlocked && ac && ac.state === "running")) return;
+    if (!audio()) return;
+    try {
+      // a silent one-sample sound played inside the gesture fully unlocks output on iOS
+      const src = ac.createBufferSource();
+      src.buffer = ac.createBuffer(1, 1, 22050);
+      src.connect(ac.destination);
+      src.start(0);
+      unlocked = true;
+    } catch {}
+  }
+  ["pointerup", "touchend", "mousedown", "keydown", "click"].forEach(ev =>
+    window.addEventListener(ev, unlockAudio, { capture: true, passive: true }));
   const sfx = {
     eat()   { tone(880, 0.07); later(55, () => tone(1320, 0.06)); later(120, () => tone(900, 0.16, 0.035, "sine", 1800)); },
     start() { tone(523, 0.08); later(80, () => tone(784, 0.1)); },
