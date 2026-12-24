@@ -219,16 +219,39 @@
   const key = (x, y) => y * COLS + x;
 
   // ---------- Audio ----------
+  // Every note is scheduled on the audio engine's own clock, never by a JS timer.
+  // Browsers (Safari especially) slow timers down to save power, which made notes
+  // come out late, stretched, or in bursts.
   let ac = null;
+  let resumeSince = 0;              // when we started waiting for a paused engine to wake up
+  const diag = { played: 0, dropped: 0, states: [], maxGap: 0 };
   function audio() {
     try {
-      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
-      // "suspended" before the first gesture; "interrupted" on iOS after an app switch or screen lock
-      if (ac.state !== "running") ac.resume().catch(() => {});
+      if (!ac) {
+        ac = new (window.AudioContext || window.webkitAudioContext)();
+        ac.addEventListener("statechange", () => {
+          diag.states.push(`${(performance.now() / 1000).toFixed(1)}s ${ac.state}`);
+          if (diag.states.length > 4) diag.states.shift();
+          if (ac.state === "running") resumeSince = 0;
+        });
+      }
+      // "suspended" before the first gesture; "interrupted" after an app switch or screen lock
+      if (ac.state !== "running") {
+        if (!resumeSince) resumeSince = performance.now();
+        const p = ac.resume();
+        if (p && p.catch) p.catch(() => {});
+      }
       return ac;
     } catch { return null; }
   }
-  function note(freq, when, dur, gain, type, to = 0) {
+  // A sound is only worth playing now. If the engine has been paused for more than a
+  // moment, drop the sound instead of letting it pile up and burst out later.
+  function canPlay() {
+    if (!sound || !audio()) return false;
+    if (ac.state === "running") return true;
+    return performance.now() - resumeSince < 250;   // just woken by a gesture: starts in a few ms
+  }
+  function note(freq, when, dur, gain, type, to = 0, dest = null) {
     try {
       const o = ac.createOscillator();
       const g = ac.createGain();
@@ -237,15 +260,19 @@
       if (to) o.frequency.exponentialRampToValueAtTime(to, when + dur);
       g.gain.setValueAtTime(gain, when);
       g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-      o.connect(g).connect(ac.destination);
+      o.connect(g).connect(dest || ac.destination);
       o.start(when);
       o.stop(when + dur + 0.02);
     } catch {}
   }
-  function tone(freq, dur, gain = 0.05, type = "square", to = 0) {
-    if (!sound || !audio()) return;
-    note(freq, ac.currentTime, dur, gain, type, to);
+  // Play a short sequence in one go: [[freq, startOffsetSec, dur, gain?, type?, sweepTo?], ...]
+  function play(seq) {
+    if (!canPlay()) { diag.dropped++; return; }
+    const t0 = ac.currentTime + 0.01;
+    for (const [f, at, dur, gain = 0.05, type = "square", to = 0] of seq) note(f, t0 + at, dur, gain, type, to);
+    diag.played++;
   }
+  const tone = (f, dur, gain, type, to) => play([[f, 0, dur, gain, type, to]]);
   const later = (ms, fn) => setTimeout(fn, ms);
 
   // Browsers only let audio start during certain gestures: a click, a key press or
@@ -266,20 +293,25 @@
   }
   ["pointerup", "touchend", "mousedown", "keydown", "click"].forEach(ev =>
     window.addEventListener(ev, unlockAudio, { capture: true, passive: true }));
+
   const sfx = {
-    eat()   { tone(880, 0.07); later(55, () => tone(1320, 0.06)); later(120, () => tone(900, 0.16, 0.035, "sine", 1800)); },
-    start() { tone(523, 0.08); later(80, () => tone(784, 0.1)); },
+    eat()   { play([[880, 0, 0.07], [1320, 0.055, 0.06], [900, 0.12, 0.16, 0.035, "sine", 1800]]); },
+    start() { play([[523, 0, 0.08], [784, 0.08, 0.1]]); },
     pause() { tone(440, 0.06, 0.04); },
-    die()   { tone(220, 0.18, 0.06, "sawtooth"); later(150, () => tone(110, 0.35, 0.06, "sawtooth")); },
-    hmph()  { tone(520, 0.09, 0.04, "sine", 380); later(110, () => tone(420, 0.14, 0.04, "sine", 260)); },
-    ping()  { tone(1568, 0.05, 0.03, "triangle"); later(60, () => tone(2093, 0.07, 0.03, "triangle")); },
-    bonus() { [784, 988, 1175, 1568].forEach((f, i) => later(i * 50, () => tone(f, 0.08, 0.045, "triangle"))); },
-    level() { [523, 659, 784, 659, 784, 1047].forEach((f, i) => later(i * 85, () => tone(f, 0.09, 0.045))); },
-    win()   { [523, 659, 784, 1047].forEach((f, i) => later(i * 110, () => tone(f, 0.12))); }
+    // crash, then her "hmph"
+    die()   { play([[220, 0, 0.18, 0.06, "sawtooth"], [110, 0.15, 0.35, 0.06, "sawtooth"],
+                    [520, 0.35, 0.09, 0.04, "sine", 380], [420, 0.46, 0.14, 0.04, "sine", 260]]); },
+    ping()  { play([[1568, 0, 0.05, 0.03, "triangle"], [2093, 0.06, 0.07, 0.03, "triangle"]]); },
+    bonus() { play([784, 988, 1175, 1568].map((f, i) => [f, i * 0.05, 0.08, 0.045, "triangle"])); },
+    level() { play([523, 659, 784, 659, 784, 1047].map((f, i) => [f, i * 0.085, 0.09, 0.045])); },
+    win()   { play([523, 659, 784, 1047].map((f, i) => [f, i * 0.11, 0.12])); }
   };
 
-  // Background tune: a quiet chiptune loop that plays only during a game,
-  // and gets a little faster each level. Notes are scheduled slightly ahead.
+  // Background tune: a quiet chiptune loop that plays only during a game and gets a
+  // little faster each level. Notes are queued 1.5 s ahead by a timer that runs 4×
+  // a second, so even if the browser slows that timer to once a second the tune
+  // doesn't gap. They go through their own volume knob, so pausing silences the
+  // ones already queued.
   const midi = s => {
     const m = /^([A-G])(#?)(\d)$/.exec(s);
     return 12 * (+m[3] + 1) + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] ? 1 : 0);
@@ -288,32 +320,67 @@
   const MELODY = ("E5 G5 A5 G5 E5 C5 D5 E5  G5 E5 D5 C5 D5 E5 D5 -  " +
                   "E5 G5 A5 C6 B5 A5 G5 E5  F5 E5 D5 B4 C5 - C5 -").split(/\s+/);
   const BASS = "C3 C3 A2 A2 F2 F2 G2 G2 C3 C3 A2 A2 F2 G2 C3 C3".split(" ");
+  const AHEAD = 1.5;
   const music = {
-    on: false, step: 0, next: 0, timer: 0,
+    on: false, step: 0, next: 0, len: 0.15, timer: 0, bus: null, lastTick: 0,
     start() {
       if (this.on || !sound || !audio()) return;
       this.on = true;
-      this.next = ac.currentTime + 0.08;
-      this.timer = setInterval(() => this.tick(), 40);
+      this.bus = ac.createGain();
+      this.bus.connect(ac.destination);
+      this.next = ac.currentTime + 0.1;
+      this.lastTick = performance.now();
+      this.timer = setInterval(() => this.tick(), 250);
       this.tick();
     },
     stop() {
       if (!this.on) return;
       this.on = false;
       clearInterval(this.timer);
+      // rewind past the notes that were queued but never heard, so resuming picks up where it stopped
+      const unplayed = Math.max(0, Math.round((this.next - ac.currentTime) / this.len));
+      this.step = Math.max(0, this.step - unplayed);
+      const bus = this.bus;
+      this.bus = null;
+      try { bus.gain.setValueAtTime(0, ac.currentTime); later(100, () => bus.disconnect()); } catch {}
     },
     tick() {
-      const len = Math.max(0.1, 0.15 - (level - 1) * 0.008);   // seconds per eighth note
+      const now = performance.now();
+      diag.maxGap = Math.max(diag.maxGap, now - this.lastTick);
+      this.lastTick = now;
+      if (ac.state !== "running") return;                         // engine paused: queue nothing
+      this.len = Math.max(0.1, 0.15 - (level - 1) * 0.008);       // seconds per eighth note
       if (this.next < ac.currentTime) this.next = ac.currentTime + 0.05;  // fell behind: don't burst
-      while (this.next < ac.currentTime + 0.2) {
+      while (this.next < ac.currentTime + AHEAD) {
         const i = this.step % MELODY.length;
-        if (MELODY[i] !== "-") note(hz(MELODY[i]), this.next, len * 0.85, 0.012, "square");
-        if (i % 2 === 0) note(hz(BASS[i / 2]), this.next, len * 1.9, 0.045, "triangle");
-        this.next += len;
+        if (MELODY[i] !== "-") note(hz(MELODY[i]), this.next, this.len * 0.85, 0.012, "square", 0, this.bus);
+        if (i % 2 === 0) note(hz(BASS[i / 2]), this.next, this.len * 1.9, 0.045, "triangle", 0, this.bus);
+        this.next += this.len;
         this.step++;
       }
     }
   };
+
+  // Hidden audio info panel (press I): shows what the browser is doing with sound.
+  let diagEl = null, diagTimer = 0;
+  function toggleDiag() {
+    if (diagEl) { diagEl.remove(); diagEl = null; clearInterval(diagTimer); return; }
+    diagEl = document.createElement("pre");
+    diagEl.style.cssText = "position:absolute;left:16px;top:16px;z-index:5;margin:0;padding:6px 8px;" +
+      "border-radius:4px;background:rgba(0,0,0,.78);color:#9f9;font:11px/1.45 " + FONT + ";pointer-events:none;white-space:pre";
+    field.appendChild(diagEl);
+    const show = () => {
+      diagEl.textContent =
+        `audio engine: ${ac ? ac.state : "not started"}${ac ? `  (clock ${ac.currentTime.toFixed(1)} s)` : ""}\n` +
+        `sounds played: ${diag.played}   dropped: ${diag.dropped}\n` +
+        `music: ${music.on ? "on" : "off"}   worst timer gap: ${Math.round(diag.maxGap)} ms\n` +
+        `page: ${document.visibilityState}   SOUND switch: ${sound ? "on" : "off"}\n` +
+        `state changes: ${diag.states.join(" → ") || "none"}`;
+      diag.maxGap *= 0.9;              // let old spikes fade so the gap shows recent behaviour
+    };
+    show();
+    diagTimer = setInterval(show, 250);
+  }
 
   // ---------- Game ----------
   function reset() {
@@ -487,7 +554,6 @@
     dieAt = performance.now();
     music.stop();
     sfx.die();
-    later(350, () => sfx.hmph());
     if (food) leave = { x: food.x * CELL, y: food.y * CELL, dir: food.x >= snake[0].x ? 1 : -1, t0: dieAt };
     bonus = null;
     saveBest();
@@ -844,6 +910,8 @@
       if (onButton) return;            // let the focused button's own click handle it
       e.preventDefault();
       if (!e.repeat) ok();
+    } else if (e.key === "i" || e.key === "I") {
+      toggleDiag();
     } else if (e.key === "p" || e.key === "P" || e.key === "Escape") {
       if (state === "playing") pause();
       else if (state === "paused") ok();
